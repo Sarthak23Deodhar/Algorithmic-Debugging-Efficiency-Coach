@@ -4,7 +4,7 @@ FastAPI application for Efficiency Analyzer service
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from typing import Dict
+from typing import Any, Dict
 import traceback
 
 from .models.request import CodeAnalysisRequest
@@ -168,7 +168,7 @@ def _calculate_efficiency_score(complexity: str, pattern_count: int) -> int:
 
 
 @app.get("/")
-async def root() -> Dict[str, str]:
+async def root() -> Dict[str, Any]:
     """
     Root endpoint with service information
     

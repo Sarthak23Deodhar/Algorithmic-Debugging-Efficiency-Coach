@@ -39,13 +39,17 @@ class ComplexityCalculator:
         if language != "python":
             # For now, only Python is fully supported
             logger.warning(f"Language {language} not fully supported, using basic analysis")
-            return self._basic_complexity_analysis()
+            return self._basic_complexity_analysis(
+                reason=f"Detailed AST analysis is supported for Python only; {language} uses a fallback estimate"
+            )
         
         # Parse code
         tree = parse_python_code(code)
         if tree is None:
             logger.error("Failed to parse code")
-            return self._basic_complexity_analysis()
+            return self._basic_complexity_analysis(
+                reason="Analysis limited due to parsing error"
+            )
         
         # Analyze time complexity
         time_notation, time_factors = self.time_analyzer.analyze(tree)
@@ -102,18 +106,21 @@ class ComplexityCalculator:
         
         return base_explanation
     
-    def _basic_complexity_analysis(self) -> Tuple[ComplexityInfo, ComplexityInfo, str, str]:
-        """Return basic complexity analysis when parsing fails"""
+    def _basic_complexity_analysis(
+        self,
+        reason: str = "Analysis limited due to parsing error"
+    ) -> Tuple[ComplexityInfo, ComplexityInfo, str, str]:
+        """Return basic complexity analysis when detailed analysis is unavailable"""
         time_complexity = ComplexityInfo(
             notation='O(n)',
             explanation='Unable to perform detailed analysis',
-            factors=['Analysis limited due to parsing error']
+            factors=[reason]
         )
         
         space_complexity = ComplexityInfo(
             notation='O(1)',
             explanation='Unable to perform detailed analysis',
-            factors=['Analysis limited due to parsing error']
+            factors=[reason]
         )
         
         return time_complexity, space_complexity, 'O(n)', 'O(1)'

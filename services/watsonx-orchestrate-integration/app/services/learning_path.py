@@ -29,8 +29,11 @@ class LearningPathService:
         ]
     }
     
-    def __init__(self, mock_mode: bool = True):
-        self.mock_mode = mock_mode or os.getenv("LEARNING_PATH_MOCK_MODE", "true").lower() == "true"
+    def __init__(self, mock_mode: Optional[bool] = None):
+        if mock_mode is None:
+            self.mock_mode = os.getenv("LEARNING_PATH_MOCK_MODE", "false").lower() == "true"
+        else:
+            self.mock_mode = mock_mode
         self.generated_paths: List[Dict[str, Any]] = []
         logger.info(f"LearningPathService initialized (mock_mode={self.mock_mode})")
     

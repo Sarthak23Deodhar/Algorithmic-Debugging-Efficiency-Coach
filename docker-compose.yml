@@ -1,0 +1,81 @@
+services:
+  debugging-engine:
+    build:
+      context: ./services/debugging-engine
+      dockerfile: Dockerfile
+    ports:
+      - "8001:8001"
+    environment:
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  efficiency-analyzer:
+    build:
+      context: ./services/efficiency-analyzer
+      dockerfile: Dockerfile
+    ports:
+      - "8002:8002"
+    environment:
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  watsonx-ai-integration:
+    build:
+      context: ./services/watsonx-ai-integration
+      dockerfile: Dockerfile
+    ports:
+      - "8003:8003"
+    environment:
+      - PORT=8003
+      - MOCK_MODE=${MOCK_MODE:-false}
+      - WATSONX_API_KEY=${WATSONX_API_KEY:-}
+      - WATSONX_PROJECT_ID=${WATSONX_PROJECT_ID:-}
+      - WATSONX_API_URL=${WATSONX_API_URL:-https://us-south.ml.cloud.ibm.com}
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped
+
+  watsonx-orchestrate-integration:
+    build:
+      context: ./services/watsonx-orchestrate-integration
+      dockerfile: Dockerfile
+    ports:
+      - "8004:8004"
+    environment:
+      - PORT=8004
+      - ORCHESTRATE_MOCK_MODE=${ORCHESTRATE_MOCK_MODE:-false}
+      - ORCHESTRATE_API_KEY=${ORCHESTRATE_API_KEY:-}
+      - ORCHESTRATE_API_URL=${ORCHESTRATE_API_URL:-https://api.orchestrate.ibm.com}
+      - DOCS_BASE_PATH=${DOCS_BASE_PATH:-./docs}
+      - DOCS_MOCK_MODE=${DOCS_MOCK_MODE:-false}
+      - TICKETING_SYSTEM=${TICKETING_SYSTEM:-jira}
+      - TICKETING_API_URL=${TICKETING_API_URL:-}
+      - TICKETING_API_TOKEN=${TICKETING_API_TOKEN:-}
+      - TICKETING_PROJECT_KEY=${TICKETING_PROJECT_KEY:-PROJ}
+      - TICKETING_MOCK_MODE=${TICKETING_MOCK_MODE:-false}
+      - LEARNING_PATH_MOCK_MODE=${LEARNING_PATH_MOCK_MODE:-false}
+      - PYTHONUNBUFFERED=1
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8004/health', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 10s
+      retries: 3
+    restart: unless-stopped

@@ -23,16 +23,19 @@ class DocumentationService:
     Supports multiple documentation formats: Markdown, reStructuredText, JSDoc.
     """
     
-    def __init__(self, base_path: Optional[str] = None, mock_mode: bool = True):
+    def __init__(self, base_path: Optional[str] = None, mock_mode: Optional[bool] = None):
         """
         Initialize the documentation service.
         
         Args:
             base_path: Base path for documentation files
-            mock_mode: Whether to use mock mode (default: True)
+            mock_mode: Whether to use mock mode (defaults to DOCS_MOCK_MODE env var, false)
         """
         self.base_path = base_path or os.getenv("DOCS_BASE_PATH", "./docs")
-        self.mock_mode = mock_mode or os.getenv("DOCS_MOCK_MODE", "true").lower() == "true"
+        if mock_mode is None:
+            self.mock_mode = os.getenv("DOCS_MOCK_MODE", "false").lower() == "true"
+        else:
+            self.mock_mode = mock_mode
         self.version_history: List[Dict[str, Any]] = []
         
         logger.info(f"DocumentationService initialized (mock_mode={self.mock_mode})")

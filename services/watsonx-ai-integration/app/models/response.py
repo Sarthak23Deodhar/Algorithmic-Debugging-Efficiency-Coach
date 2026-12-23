@@ -265,6 +265,7 @@ class HealthResponse(BaseModel):
     status: str = Field(..., description="Service status")
     service: str = Field(..., description="Service name")
     version: str = Field(..., description="Service version")
+    configured: bool = Field(default=False, description="Whether watsonx.ai credentials are configured")
     watsonx_connected: bool = Field(..., description="Whether watsonx.ai is accessible")
     mock_mode: bool = Field(..., description="Whether running in mock mode")
     
@@ -274,6 +275,7 @@ class HealthResponse(BaseModel):
                 "status": "healthy",
                 "service": "watsonx-ai-integration",
                 "version": "1.0.0",
+                "configured": True,
                 "watsonx_connected": True,
                 "mock_mode": False
             }

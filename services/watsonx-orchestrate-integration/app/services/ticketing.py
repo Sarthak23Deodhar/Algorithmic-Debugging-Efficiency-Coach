@@ -28,7 +28,7 @@ class TicketingService:
         api_url: Optional[str] = None,
         api_token: Optional[str] = None,
         project_key: Optional[str] = None,
-        mock_mode: bool = True
+        mock_mode: Optional[bool] = None
     ):
         """
         Initialize the ticketing service.
@@ -38,13 +38,16 @@ class TicketingService:
             api_url: API URL for the ticketing system
             api_token: API token for authentication
             project_key: Project key/identifier
-            mock_mode: Whether to use mock mode (default: True)
+            mock_mode: Whether to use mock mode (defaults to TICKETING_MOCK_MODE env var, false)
         """
         self.system = system or os.getenv("TICKETING_SYSTEM", "jira")
         self.api_url = api_url or os.getenv("TICKETING_API_URL", "")
         self.api_token = api_token or os.getenv("TICKETING_API_TOKEN", "")
         self.project_key = project_key or os.getenv("TICKETING_PROJECT_KEY", "PROJ")
-        self.mock_mode = mock_mode or os.getenv("TICKETING_MOCK_MODE", "true").lower() == "true"
+        if mock_mode is None:
+            self.mock_mode = os.getenv("TICKETING_MOCK_MODE", "false").lower() == "true"
+        else:
+            self.mock_mode = mock_mode
         
         self.ticket_counter = 1000
         self.created_tickets: List[Dict[str, Any]] = []

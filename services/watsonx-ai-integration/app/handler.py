@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .models.request import (
     CodeGenerationRequest,
@@ -41,31 +42,66 @@ explainer_service: ExplainerService = None
 jobs: Dict[str, AIResponse] = {}
 
 
+def _init_services():
+    """Initialize global service instances from environment variables."""
+    global watsonx_client, code_generator, refactoring_service, explainer_service
+    mock_mode = os.getenv("MOCK_MODE", "false").lower() == "true"
+    logger.info(f"Initializing watsonx.ai Integration service (mock_mode={mock_mode})...")
+    watsonx_client = WatsonxClient(mock_mode=mock_mode)
+    code_generator = CodeGeneratorService(watsonx_client)
+    refactoring_service = RefactoringService(watsonx_client)
+    explainer_service = ExplainerService(watsonx_client)
+    logger.info("watsonx.ai Integration service initialized successfully")
+
+
+def _ensure_services():
+    """Ensure services are initialized even when lifespan was not triggered."""
+    if watsonx_client is None:
+        _init_services()
+
+
+def _check_watsonx_ready():
+    """Return a structured 503 response when watsonx.ai is not configured or unavailable."""
+    _ensure_services()
+    if watsonx_client.mock_mode:
+        return None
+    if not watsonx_client.configured:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "watsonx_not_configured",
+                "configured": False,
+                "message": (
+                    "IBM watsonx.ai credentials are not configured. "
+                    "Set WATSONX_API_KEY and WATSONX_PROJECT_ID, "
+                    "or explicitly enable synthetic mock mode with MOCK_MODE=true."
+                ),
+                "required_env": ["WATSONX_API_KEY", "WATSONX_PROJECT_ID"],
+            },
+        )
+    if not watsonx_client.is_connected():
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "watsonx_sdk_not_implemented",
+                "configured": True,
+                "message": (
+                    "IBM watsonx.ai credentials are set, but live SDK generation "
+                    "is not yet implemented in this service build. "
+                    "Enable MOCK_MODE=true for local offline demos."
+                ),
+            },
+        )
+    return None
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
     Lifespan context manager for startup and shutdown
     """
-    # Startup
-    global watsonx_client, code_generator, refactoring_service, explainer_service
-    
-    logger.info("Initializing watsonx.ai Integration service...")
-    
-    # Check if we should use mock mode
-    mock_mode = os.getenv("MOCK_MODE", "true").lower() == "true"
-    logger.info(f"Mock mode: {mock_mode}")
-    
-    # Initialize services
-    watsonx_client = WatsonxClient(mock_mode=mock_mode)
-    code_generator = CodeGeneratorService(watsonx_client)
-    refactoring_service = RefactoringService(watsonx_client)
-    explainer_service = ExplainerService(watsonx_client)
-    
-    logger.info("watsonx.ai Integration service initialized successfully")
-    
+    _init_services()
     yield
-    
-    # Shutdown
     logger.info("Shutting down watsonx.ai Integration service...")
 
 
@@ -92,12 +128,14 @@ async def health_check():
     """
     Health check endpoint
     """
+    _ensure_services()
     return HealthResponse(
         status="healthy",
         service="watsonx-ai-integration",
         version="1.0.0",
-        watsonx_connected=watsonx_client.is_connected() if watsonx_client else False,
-        mock_mode=watsonx_client.mock_mode if watsonx_client else True
+        configured=watsonx_client.configured,
+        watsonx_connected=watsonx_client.is_connected(),
+        mock_mode=watsonx_client.mock_mode
     )
 
 
@@ -116,6 +154,9 @@ async def generate_code(
     Returns:
         AI response with job ID and status
     """
+    not_ready = _check_watsonx_ready()
+    if not_ready is not None:
+        return not_ready
     try:
         # Create job
         job_id = f"gen_{uuid.uuid4().hex[:12]}"
@@ -173,6 +214,9 @@ async def refactor_code(
     Returns:
         AI response with job ID and status
     """
+    not_ready = _check_watsonx_ready()
+    if not_ready is not None:
+        return not_ready
     try:
         # Create job
         job_id = f"ref_{uuid.uuid4().hex[:12]}"
@@ -230,6 +274,9 @@ async def explain_code(
     Returns:
         AI response with job ID and status
     """
+    not_ready = _check_watsonx_ready()
+    if not_ready is not None:
+        return not_ready
     try:
         # Create job
         job_id = f"exp_{uuid.uuid4().hex[:12]}"
@@ -324,9 +371,10 @@ async def send_webhook(webhook_url: str, response: AIResponse):
     try:
         import aiohttp
         async with aiohttp.ClientSession() as session:
+            payload = response.model_dump(mode="json") if hasattr(response, "model_dump") else response.dict()
             async with session.post(
                 webhook_url,
-                json=response.dict(),
+                json=payload,
                 timeout=aiohttp.ClientTimeout(total=10)
             ) as resp:
                 if resp.status == 200:

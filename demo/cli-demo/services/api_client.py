@@ -171,13 +171,21 @@ class APIClient:
             response = requests.post(
                 f"{self.watsonx_ai_url}/refactor",
                 json={
-                    "code": code,
+                    "original_code": code,
                     "language": language,
-                    "bugs": bugs,
-                    "optimization_strategy": optimization_strategy
+                    "inefficient_patterns": [b.get("type", "") for b in bugs if b.get("type")],
+                    "target_complexity": optimization_strategy
                 },
                 timeout=self.timeout
             )
+            if response.status_code == 503:
+                payload = response.json()
+                return {
+                    "error": True,
+                    "message": payload.get("message", "watsonx.ai is not configured"),
+                    "refactored_code": code,
+                    "explanation": payload.get("message", "watsonx.ai not configured")
+                }
             response.raise_for_status()
             data = response.json()
             refactored = data.get("refactored_code", {})
@@ -221,11 +229,18 @@ class APIClient:
                 json={
                     "code": code,
                     "language": language,
-                    "bugs": bugs,
-                    "complexity": complexity
+                    "bug_report": {"has_errors": bool(bugs), "logic_errors": bugs},
+                    "complexity_analysis": complexity
                 },
                 timeout=self.timeout
             )
+            if response.status_code == 503:
+                payload = response.json()
+                return {
+                    "error": True,
+                    "message": payload.get("message", "watsonx.ai is not configured"),
+                    "explanation": payload.get("message", "watsonx.ai not configured")
+                }
             response.raise_for_status()
             return response.json()
         except requests.exceptions.RequestException as e:
@@ -263,25 +278,37 @@ class APIClient:
                 },
                 timeout=self.timeout
             )
+            if response.status_code == 503:
+                payload = response.json()
+                return {
+                    "error": True,
+                    "message": payload.get("message", "watsonx Orchestrate is not configured"),
+                    "documentation": {"status": "skipped", "files": []},
+                    "tickets": {"status": "skipped", "ticket_ids": []},
+                    "learning_path": {"status": "skipped", "topics": []}
+                }
             response.raise_for_status()
             data = response.json()
             
-            docs = {"status": "success", "files": ["README.md", "docs/analysis.md"]}
-            ticks = {"status": "success", "ticket_ids": ["TICKET-001"]}
-            learning = {"status": "success", "topics": ["Time Complexity", "Algorithms"]}
+            docs = {"status": "pending", "files": []}
+            ticks = {"status": "pending", "ticket_ids": []}
+            learning = {"status": "pending", "topics": []}
             
             for action in data.get("actions_completed", []):
-                atype = action.get("action_type")
-                details = action.get("details", {})
-                if atype == "update_documentation":
-                    docs["files"] = details.get("files_updated", docs["files"])
-                elif atype == "create_ticket":
-                    ticks["ticket_ids"] = [details.get("ticket_id", "TICKET-001")]
-                elif atype == "generate_learning_path":
-                    learning["topics"] = details.get("topics", learning["topics"])
+                aname = action.get("action_name")
+                result = action.get("result") or {}
+                astatus = action.get("status", "unknown")
+                if aname == "update_documentation":
+                    docs = {"status": astatus, "files": result.get("files_updated", [])}
+                elif aname == "create_tickets":
+                    ticks = {"status": astatus, "ticket_ids": result.get("ticket_ids", [])}
+                elif aname == "generate_learning_path":
+                    learning = {"status": astatus, "topics": result.get("topics", [])}
             
             return {
                 "error": False,
+                "job_id": data.get("job_id"),
+                "status": data.get("status"),
                 "documentation": docs,
                 "tickets": ticks,
                 "learning_path": learning

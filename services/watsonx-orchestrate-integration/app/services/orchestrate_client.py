@@ -27,7 +27,7 @@ class OrchestrateClient:
         self,
         api_key: Optional[str] = None,
         api_url: Optional[str] = None,
-        mock_mode: bool = True
+        mock_mode: Optional[bool] = None
     ):
         """
         Initialize the Orchestrate client.
@@ -35,25 +35,37 @@ class OrchestrateClient:
         Args:
             api_key: watsonx Orchestrate API key
             api_url: watsonx Orchestrate API URL
-            mock_mode: Whether to use mock mode (default: True for development)
+            mock_mode: Whether to explicitly use mock mode (defaults to ORCHESTRATE_MOCK_MODE env var, false)
         """
-        self.api_key = api_key or os.getenv("ORCHESTRATE_API_KEY", "")
-        self.api_url = api_url or os.getenv("ORCHESTRATE_API_URL", "https://api.orchestrate.ibm.com")
-        self.mock_mode = mock_mode or os.getenv("ORCHESTRATE_MOCK_MODE", "true").lower() == "true"
+        self.api_key = (api_key if api_key is not None else os.getenv("ORCHESTRATE_API_KEY", "")).strip()
+        self.api_url = (api_url or os.getenv("ORCHESTRATE_API_URL", "https://api.orchestrate.ibm.com")).strip()
+        if mock_mode is None:
+            self.mock_mode = os.getenv("ORCHESTRATE_MOCK_MODE", "false").lower() == "true"
+        else:
+            self.mock_mode = mock_mode
         
         if not self.mock_mode and not self.api_key:
-            logger.warning("No API key provided, falling back to mock mode")
-            self.mock_mode = True
+            logger.warning(
+                "OrchestrateClient started without credentials "
+                "(set ORCHESTRATE_API_KEY or enable ORCHESTRATE_MOCK_MODE=true)"
+            )
         
         self.session: Optional[aiohttp.ClientSession] = None
         self.max_retries = 3
         self.retry_delay = 1.0  # seconds
         
-        logger.info(f"OrchestrateClient initialized (mock_mode={self.mock_mode})")
+        logger.info(
+            f"OrchestrateClient initialized (configured={self.configured}, mock_mode={self.mock_mode})"
+        )
+    
+    @property
+    def configured(self) -> bool:
+        """Return True when ORCHESTRATE_API_KEY is configured."""
+        return bool(self.api_key)
     
     async def __aenter__(self):
         """Async context manager entry."""
-        if not self.mock_mode:
+        if not self.mock_mode and self.configured and self.session is None:
             self.session = aiohttp.ClientSession(
                 headers={
                     "Authorization": f"Bearer {self.api_key}",
@@ -66,6 +78,7 @@ class OrchestrateClient:
         """Async context manager exit."""
         if self.session:
             await self.session.close()
+            self.session = None
     
     async def _make_request(
         self,
@@ -301,15 +314,33 @@ class OrchestrateClient:
         """
         if self.mock_mode:
             return {
-                "status": "healthy",
+                "status": "mock",
+                "configured": self.configured,
                 "mock_mode": True,
                 "timestamp": datetime.utcnow().isoformat()
             }
         
+        if not self.configured:
+            return {
+                "status": "not_configured",
+                "configured": False,
+                "mock_mode": False,
+                "timestamp": datetime.utcnow().isoformat()
+            }
+        
         try:
-            response = await self._make_request("GET", "health")
+            async with aiohttp.ClientSession(
+                headers={
+                    "Authorization": f"Bearer {self.api_key}",
+                    "Content-Type": "application/json"
+                }
+            ) as session:
+                async with session.get(f"{self.api_url}/health", timeout=aiohttp.ClientTimeout(total=5)) as resp:
+                    resp.raise_for_status()
+                    response = await resp.json()
             return {
                 "status": "healthy",
+                "configured": True,
                 "mock_mode": False,
                 "api_response": response,
                 "timestamp": datetime.utcnow().isoformat()
@@ -318,6 +349,7 @@ class OrchestrateClient:
             logger.error(f"Health check failed: {str(e)}")
             return {
                 "status": "unhealthy",
+                "configured": True,
                 "mock_mode": False,
                 "error": str(e),
                 "timestamp": datetime.utcnow().isoformat()

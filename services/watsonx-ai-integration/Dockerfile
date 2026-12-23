@@ -8,7 +8,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PORT=8003 \
-    MOCK_MODE=true
+    MOCK_MODE=false
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -34,7 +34,7 @@ EXPOSE 8003
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
-    CMD python -c "import requests; requests.get('http://localhost:8003/health')"
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8003/health', timeout=5)"
 
 # Run the application
 CMD ["python", "-m", "app.handler"]
