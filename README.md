@@ -1,98 +1,111 @@
 # Algorithmic Debugging & Efficiency Coach
 
-An intelligent code analysis system that diagnoses bugs and guides optimization from brute-force to production-ready solutions. Powered by IBM watsonx.ai and watsonx Orchestrate.
+A four-service FastAPI project for static code analysis, Big-O complexity estimation, and optional IBM watsonx integration.
 
-## 🎯 Overview
+## What Works Offline vs. Requires IBM watsonx
 
-The Algorithmic Debugging & Efficiency Coach is a comprehensive microservices-based platform that helps developers:
+| Service | Port | Offline Behavior | External Credentials |
+|---------|------|------------------|----------------------|
+| `debugging-engine` | 8001 | Works fully offline. Parses Python via `ast`, C++/Java via `tree-sitter` (with regex fallback). Runs `pylint`/`clang++`/`javac` only if installed on `PATH`. | None |
+| `efficiency-analyzer` | 8002 | Works fully offline. Python AST time/space complexity estimation, inefficient pattern detection, and template optimization suggestions. | None |
+| `watsonx-ai-integration` | 8003 | Starts cleanly without credentials. `/health` reports `configured: false`. `/generate`, `/refactor`, and `/explain` return HTTP `503` (`watsonx_not_configured`). Optional `MOCK_MODE=true` enables synthetic demo responses. | `WATSONX_API_KEY`, `WATSONX_PROJECT_ID` (live SDK invocation is not yet wired up) |
+| `watsonx-orchestrate-integration` | 8004 | Starts cleanly without credentials. `/health` reports `configured: false`. `/workflow/trigger` returns HTTP `503` (`watsonx_not_configured`). Optional `ORCHESTRATE_MOCK_MODE=true` enables synthetic workflow execution. | `ORCHESTRATE_API_KEY` |
 
-- **Identify Bugs**: Detect syntax errors, logic errors, and runtime issues
-- **Analyze Complexity**: Calculate time and space complexity with Big O notation
-- **Optimize Code**: Get step-by-step optimization guides and refactored code
-- **Automate Workflows**: Generate documentation, create tickets, and build learning paths
+## Repository Structure
 
-### Key Features
-
-✨ **Multi-Language Support**: Python, C++, and Java  
-🔍 **Deep Analysis**: Execution flow, root cause identification, and pattern detection  
-🤖 **AI-Powered**: Leverages IBM watsonx.ai for intelligent code generation  
-⚡ **Automated Workflows**: watsonx Orchestrate integration for documentation and ticketing  
-📊 **Comprehensive Reports**: Detailed analysis with actionable recommendations  
-🎨 **Interactive CLI**: User-friendly command-line interface for testing
-
-## 🏗️ Architecture
-
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                     API Gateway Layer                            │
-│              (IBM API Connect + Cloud IAM)                       │
-└────────────────────────────┬────────────────────────────────────┘
-                             │
-                ┌────────────┴────────────┐
-                │                         │
-     ┌──────────▼──────────┐   ┌─────────▼──────────┐
-     │  Core Services      │   │  Serverless Layer  │
-     │  (Containerized)    │   │  (IBM Cloud Fns)   │
-     └──────────┬──────────┘   └─────────┬──────────┘
-                │                         │
-    ┌───────────┼─────────────────────────┼───────────┐
-    │           │                         │           │
-┌───▼────┐ ┌───▼─────┐ ┌────────────────▼─────┐ ┌───▼────┐
-│Debug   │ │Efficiency│ │watsonx Integration   │ │Output  │
-│Engine  │ │Analyzer │ │Layer                 │ │Format  │
-│:8001   │ │:8002    │ │:8003/:8004           │ │        │
-└────────┘ └─────────┘ └──────────────────────┘ └────────┘
+```text
+Algorithmic-Debugging-Efficiency-Coach/
+├── services/
+│   ├── debugging-engine/                 # Port 8001
+│   ├── efficiency-analyzer/              # Port 8002
+│   ├── watsonx-ai-integration/           # Port 8003
+│   └── watsonx-orchestrate-integration/  # Port 8004
+├── demo/
+│   ├── cli-demo/                         # Interactive CLI client
+│   └── test-cases/                       # Legacy live-server unittest scripts + samples
+├── docs/                                 # Architecture, guides, and exported reports
+├── .github/workflows/ci.yml              # GitHub Actions pytest & compose validation
+├── docker-compose.yml                    # Local multi-service stack
+└── .env.example                          # Placeholder environment variables
 ```
 
-### Core Services
-
-| Service | Port | Description |
-|---------|------|-------------|
-| **Debugging Engine** | 8001 | Bug detection and execution flow analysis |
-| **Efficiency Analyzer** | 8002 | Complexity calculation and optimization recommendations |
-| **watsonx.ai Integration** | 8003 | Code refactoring and generation using IBM watsonx.ai |
-| **watsonx Orchestrate** | 8004 | Workflow automation for documentation and ticketing |
-
-## 🚀 Quick Start
+## Quick Start
 
 ### Prerequisites
 
-- Python 3.11 or higher
+- Python 3.11+
 - Docker & Docker Compose (optional)
-- IBM Cloud account with watsonx access
 
-### Installation
+### 1. Clone and configure
 
 ```bash
-# Clone the repository
-git clone <repository-url>
-cd algo-coach
-
-# Set up environment variables
+git clone https://github.com/Sarthak23Deodhar/Algorithmic-Debugging-Efficiency-Coach.git
+cd Algorithmic-Debugging-Efficiency-Coach
 cp .env.example .env
-# Edit .env with your IBM watsonx credentials
-
-# Option 1: Using Docker Compose (Recommended)
-docker-compose up -d
-
-# Option 2: Run services individually
-cd services/debugging-engine && python -m app.main &
-cd services/efficiency-analyzer && python -m app.main &
-cd services/watsonx-ai-integration && python -m app.handler &
-cd services/watsonx-orchestrate-integration && python -m app.handler &
 ```
 
-### Verify Installation
+Edit `.env` only if you want to supply IBM watsonx credentials or opt into synthetic mock mode (`MOCK_MODE=true` / `ORCHESTRATE_MOCK_MODE=true`).
+
+### 2a. Run with Docker Compose
 
 ```bash
-# Check all services are running
-curl http://localhost:8001/health  # Debugging Engine
-curl http://localhost:8002/health  # Efficiency Analyzer
-curl http://localhost:8003/health  # watsonx.ai Integration
-curl http://localhost:8004/health  # watsonx Orchestrate
+docker compose up --build
 ```
 
-### Try the CLI Demo
+### 2b. Run services individually
+
+Each service has its own `app` package, so run each one from its own directory:
+
+```bash
+# Debugging Engine (8001)
+cd services/debugging-engine
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8001
+
+# Efficiency Analyzer (8002)
+cd services/efficiency-analyzer
+pip install -r requirements.txt
+uvicorn app.main:app --host 0.0.0.0 --port 8002
+
+# watsonx.ai Integration (8003)
+cd services/watsonx-ai-integration
+pip install -r requirements.txt
+python -m app.handler
+
+# watsonx Orchestrate Integration (8004)
+cd services/watsonx-orchestrate-integration
+pip install -r requirements.txt
+python -m app.handler
+```
+
+### 3. Verify health endpoints
+
+```bash
+curl http://localhost:8001/health
+curl http://localhost:8002/health
+curl http://localhost:8003/health
+curl http://localhost:8004/health
+```
+
+## API Quick Examples
+
+### Debugging Engine (`POST http://localhost:8001/api/v1/debug`)
+
+```bash
+curl -X POST http://localhost:8001/api/v1/debug \
+  -H "Content-Type: application/json" \
+  -d '{"language": "python", "code": "def broken():\n    return \"oops\n"}'
+```
+
+### Efficiency Analyzer (`POST http://localhost:8002/api/v1/analyze`)
+
+```bash
+curl -X POST http://localhost:8002/api/v1/analyze \
+  -H "Content-Type: application/json" \
+  -d '{"language": "python", "code": "def dup(a):\n    for i in range(len(a)):\n        for j in range(i+1, len(a)):\n            if a[i] == a[j]: return True\n    return False\n"}'
+```
+
+### CLI Demo
 
 ```bash
 cd demo/cli-demo
@@ -100,305 +113,49 @@ pip install -r requirements.txt
 python app.py
 ```
 
-## 📖 Documentation
+## Running Tests
 
-Comprehensive documentation is available:
-
-- **[Getting Started Guide](GETTING_STARTED.md)** - Installation and setup instructions
-- **[API Reference](API_REFERENCE.md)** - Complete API documentation for all services
-- **[Deployment Guide](DEPLOYMENT_GUIDE.md)** - Production deployment instructions
-- **[Architecture](ARCHITECTURE.md)** - Detailed system architecture and design
-- **[Project Summary](PROJECT_SUMMARY.md)** - High-level overview and features
-
-## 💡 Usage Examples
-
-### Example 1: Analyze Buggy Code
-
-```python
-import requests
-
-code = """
-def find_max(numbers):
-    max_val = numbers[0]
-    for i in range(1, len(numbers) + 1):  # Bug: off-by-one error
-        if numbers[i] > max_val:
-            max_val = numbers[i]
-    return max_val
-"""
-
-response = requests.post(
-    "http://localhost:8001/api/v1/analyze",
-    json={"code": code, "language": "python"}
-)
-
-results = response.json()
-print(f"Bugs found: {len(results['data']['bugs'])}")
-print(f"Explanation: {results['data']['explanation']}")
-```
-
-### Example 2: Analyze Inefficient Code
-
-```python
-code = """
-def find_pair(nums, target):
-    for i in range(len(nums)):
-        for j in range(i + 1, len(nums)):
-            if nums[i] + nums[j] == target:
-                return (i, j)
-    return None
-"""
-
-response = requests.post(
-    "http://localhost:8002/api/v1/analyze",
-    json={"code": code, "language": "python"}
-)
-
-results = response.json()
-print(f"Current complexity: {results['data']['time_complexity']['current']}")
-print(f"Target complexity: {results['data']['time_complexity']['target']}")
-print(f"Strategy: {results['data']['recommended_strategy']}")
-```
-
-### Example 3: Get Refactored Code
-
-```python
-response = requests.post(
-    "http://localhost:8003/api/v1/refactor",
-    json={
-        "code": code,
-        "language": "python",
-        "bugs": [],
-        "optimization_strategy": "Use hash map"
-    }
-)
-
-results = response.json()
-print("Refactored code:")
-print(results['data']['refactored_code'])
-```
-
-## 🎨 CLI Demo Features
-
-The interactive CLI provides:
-
-- **Pre-loaded Examples**: Buggy and inefficient code samples
-- **Custom Code Analysis**: Analyze your own code
-- **Service Health Monitoring**: Check all microservices status
-- **Colored Output**: Clear, formatted results
-- **Multiple Languages**: Support for Python, C++, and Java
-
-### CLI Menu
-
-```
-Main Menu:
-
-  1. Analyze Example Code (Buggy Python)
-  2. Analyze Example Code (Inefficient Python)
-  3. Analyze Custom Code
-  4. View Example Files
-  5. Check Service Health
-  6. About This System
-  0. Exit
-```
-
-## 🧪 Testing
-
-### Run Test Suites
+Each service includes FastAPI `TestClient` tests under `services/<name>/tests/`. Because each service exposes a top-level `app` module, run `pytest` per service directory:
 
 ```bash
-cd demo/test-cases
-
-# Test debugging engine
-python -m pytest test_debugging.py -v
-
-# Test efficiency analyzer
-python -m pytest test_efficiency.py -v
-
-# Test end-to-end integration
-python -m pytest test_integration.py -v
-
-# Run all tests
-python -m pytest -v
+for svc in debugging-engine efficiency-analyzer watsonx-ai-integration watsonx-orchestrate-integration; do
+  (cd "services/$svc" && pytest tests -v)
+done
 ```
 
-### Sample Test Cases
+On Windows PowerShell:
 
-The project includes comprehensive test cases:
-
-- **Python**: `nested_loops.py`, `recursive_fib.py`, `syntax_error.py`
-- **C++**: `memory_leak.cpp`
-- **Java**: `inefficient_sort.java`
-
-## 🛠️ Technology Stack
-
-### Backend Services
-- **Python 3.11+** with FastAPI
-- **AST Parsing** for code analysis
-- **Async/Await** for performance
-
-### AI & Automation
-- **IBM watsonx.ai** - Code generation and refactoring
-- **IBM watsonx Orchestrate** - Workflow automation
-
-### Infrastructure
-- **Docker** - Containerization
-- **Kubernetes** - Orchestration
-- **PostgreSQL** - Data persistence
-- **Redis** - Caching
-
-## 📊 Output Format
-
-Analysis results follow a consistent structure:
-
-```
-=== DIAGNOSTIC SUMMARY ===
-[Bug descriptions and explanations]
-
-=== COMPLEXITY BREAKDOWN ===
-Current Time Complexity: O(n²)
-Current Space Complexity: O(n)
-Target Time Complexity: O(n)
-Target Space Complexity: O(n)
-
-=== THE OPTIMIZATION PATH ===
-Step 1: Use Hash Map for O(1) lookups
-Step 2: Single pass solution
-...
-
-=== AUTOMATED ACTIONS ===
-✓ Documentation updated: docs/analysis_report.md
-✓ Tickets created: TECH-1234, TECH-1235
-✓ Learning path generated: Hash Maps, Algorithm Optimization
+```powershell
+foreach ($svc in @("debugging-engine", "efficiency-analyzer", "watsonx-ai-integration", "watsonx-orchestrate-integration")) {
+  Push-Location "services/$svc"
+  pytest tests -v
+  Pop-Location
+}
 ```
 
-## 🔒 Security
+## Known Limitations
 
-- **Authentication**: IBM Cloud IAM for production
-- **Encryption**: TLS 1.3 for data in transit
-- **Data Protection**: AES-256 for data at rest
-- **Network Security**: VPC isolation and security groups
+- **Live IBM watsonx.ai SDK generation is not yet implemented**: even when `WATSONX_API_KEY` and `WATSONX_PROJECT_ID` are set, `/generate`, `/refactor`, and `/explain` return HTTP `503` (`watsonx_sdk_not_implemented`) rather than silently falling back to fake output. Set `MOCK_MODE=true` explicitly for offline demo responses.
+- **Efficiency analysis is Python-only**: C++ and Java inputs to `efficiency-analyzer` receive a basic fallback estimate (`O(n)` / `O(1)`) noting that AST analysis is Python-only.
+- **Debugging logic checks are heuristic**: `debugging-engine` relies on `ast`/`tree-sitter` syntax checks, optional external linters (`pylint`, `clang++`, `javac`), and simple rules (for example, flagging `while` loops as potential infinite loops).
+- **Orchestrate real API integrations are placeholders**: Jira/GitHub ticketing and live Orchestrate calls are not implemented yet; when unconfigured, `/workflow/trigger` returns HTTP `503` unless `ORCHESTRATE_MOCK_MODE=true` is explicitly enabled.
+- **Legacy demo test scripts**: `demo/test-cases/test_*.py` are older live-server `unittest` scripts that reference outdated endpoint paths and response schemas; CI runs `services/*/tests/` instead.
+- **No persistence or auth layer**: job tracking in the watsonx services is in-memory and CORS is permissive for local development.
 
-## 📈 Performance
+## Documentation
 
-- **Response Time**: < 2s (p95)
-- **Throughput**: 100 requests/second
-- **Availability**: 99.9% uptime SLA
-- **Auto-scaling**: HPA based on CPU/memory
+Historical design and reference docs live under [`docs/`](docs/):
 
-## 🤝 Contributing
+- [Getting Started Guide](docs/GETTING_STARTED.md)
+- [API Reference](docs/API_REFERENCE.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Deployment Guide](docs/DEPLOYMENT_GUIDE.md)
+- [Project Summary](docs/PROJECT_SUMMARY.md)
+- [Project Documentation](docs/Project%20Documentation.md)
+- [Combined BOB Report](docs/Combined_BOB_Report.md)
 
-We welcome contributions! Please follow these steps:
+Note: some archived docs reflect the original IBM Bob export and describe planned features (e.g., API Gateway, PostgreSQL, Redis, live watsonx calls) rather than what is currently implemented in code.
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+## License
 
-### Development Guidelines
-
-- Follow PEP 8 style guide for Python
-- Write unit tests for new features
-- Update documentation as needed
-- Ensure all tests pass before submitting PR
-
-## 📝 Project Structure
-
-```
-algo-coach/
-├── services/                    # Core microservices
-│   ├── debugging-engine/       # Bug detection service
-│   ├── efficiency-analyzer/    # Complexity analysis service
-│   ├── watsonx-ai-integration/ # watsonx.ai integration
-│   └── watsonx-orchestrate-integration/
-├── demo/                        # Demo applications
-│   ├── cli-demo/               # Interactive CLI
-│   └── test-cases/             # Test suites
-├── docs/                        # Documentation
-│   ├── ARCHITECTURE.md
-│   ├── API_REFERENCE.md
-│   ├── DEPLOYMENT_GUIDE.md
-│   └── GETTING_STARTED.md
-├── docker-compose.yml          # Docker Compose configuration
-├── README.md                   # This file
-└── LICENSE                     # License information
-```
-
-## 🎯 Use Cases
-
-### For Developers
-- Debug complex code issues
-- Optimize algorithm performance
-- Learn best practices
-- Prepare for technical interviews
-
-### For Students
-- Understand algorithmic complexity
-- Learn optimization techniques
-- Practice coding problems
-- Get instant feedback
-
-### For Educators
-- Teach algorithm design
-- Demonstrate optimization
-- Provide automated feedback
-- Track student progress
-
-### For Teams
-- Code review automation
-- Performance optimization
-- Knowledge sharing
-- Technical debt reduction
-
-## 🌟 Roadmap
-
-### Phase 1 (Current)
-- ✅ Core debugging engine
-- ✅ Efficiency analyzer
-- ✅ watsonx.ai integration
-- ✅ watsonx Orchestrate integration
-- ✅ CLI demo application
-
-### Phase 2 (Planned)
-- [ ] Support for additional languages (Go, Rust, TypeScript)
-- [ ] Web-based UI
-- [ ] IDE plugins (VS Code, IntelliJ)
-- [ ] Real-time collaboration
-- [ ] Advanced visualization
-
-### Phase 3 (Future)
-- [ ] Mobile application
-- [ ] Custom model fine-tuning
-- [ ] Automated test generation
-- [ ] CI/CD pipeline integration
-
-## 🙏 Acknowledgments
-
-- **IBM watsonx** for AI capabilities
-- **FastAPI** for the excellent web framework
-- **Docker** for containerization
-- **Kubernetes** for orchestration
-- All contributors and users
-
-## 📞 Support
-
-- **Documentation**: See `/docs` directory
-- **Issues**: [GitHub Issues](https://github.com/your-repo/issues)
-- **Discussions**: [GitHub Discussions](https://github.com/your-repo/discussions)
-- **Email**:sarthakdeodhar23@gmail.com
-
-## 🔗 Links
-
-- [IBM watsonx.ai](https://www.ibm.com/products/watsonx-ai)
-- [IBM watsonx Orchestrate](https://www.ibm.com/products/watsonx-orchestrate)
-- [FastAPI Documentation](https://fastapi.tiangolo.com/)
-- [Docker Documentation](https://docs.docker.com/)
-- [Kubernetes Documentation](https://kubernetes.io/docs/)
-
----
-
-**Built with ❤️ using IBM watsonx**
-
-**Version**: 1.0.0  
-**Last Updated**: 2026-05-02  
-**Status**: Production Ready
+MIT License. See [LICENSE](LICENSE).

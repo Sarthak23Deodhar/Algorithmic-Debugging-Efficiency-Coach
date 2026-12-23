@@ -165,14 +165,17 @@ class RootCauseIdentifier:
     
     def _check_java_syntax(self, code: str) -> List[Dict[str, Any]]:
         """Check Java syntax using javac"""
+        import re
         errors = []
         
         try:
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.java', delete=False) as f:
-                f.write(code)
-                temp_file = f.name
-            
-            try:
+            class_match = re.search(r'\bpublic\s+class\s+(\w+)', code)
+            filename = f"{class_match.group(1)}.java" if class_match else "Main.java"
+            with tempfile.TemporaryDirectory() as temp_dir:
+                temp_file = os.path.join(temp_dir, filename)
+                with open(temp_file, 'w', encoding='utf-8') as f:
+                    f.write(code)
+                
                 # Run javac
                 result = subprocess.run(
                     ['javac', '-Xdiags:verbose', temp_file],
@@ -186,8 +189,6 @@ class RootCauseIdentifier:
                     for line in result.stderr.split('\n'):
                         if 'error:' in line:
                             errors.append(self._parse_javac_error(line, code))
-            finally:
-                os.unlink(temp_file)
                 
         except subprocess.TimeoutExpired:
             logger.warning("Javac timeout")

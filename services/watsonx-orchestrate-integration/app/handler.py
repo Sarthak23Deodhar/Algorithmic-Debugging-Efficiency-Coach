@@ -26,11 +26,12 @@ app = FastAPI(title="watsonx Orchestrate Integration", version="1.0.0")
 # Job tracking
 active_jobs: Dict[str, Dict[str, Any]] = {}
 
-# Initialize services (mock mode by default)
-orchestrate_client = OrchestrateClient(mock_mode=True)
-doc_service = DocumentationService(mock_mode=True)
-ticket_service = TicketingService(mock_mode=True)
-learning_service = LearningPathService(mock_mode=True)
+# Initialize services (defaults to unconfigured real mode unless ORCHESTRATE_MOCK_MODE=true)
+_default_mock = os.getenv("ORCHESTRATE_MOCK_MODE", "false").lower() == "true"
+orchestrate_client = OrchestrateClient(mock_mode=_default_mock)
+doc_service = DocumentationService(mock_mode=_default_mock)
+ticket_service = TicketingService(mock_mode=_default_mock)
+learning_service = LearningPathService(mock_mode=_default_mock)
 
 # Initialize workflows
 post_analysis_workflow = PostAnalysisWorkflow(orchestrate_client, doc_service, ticket_service)
@@ -41,27 +42,46 @@ developer_growth_workflow = DeveloperGrowthWorkflow(orchestrate_client, learning
 @app.get("/health")
 async def health_check() -> HealthCheckResponse:
     """Health check endpoint."""
-    async with orchestrate_client:
-        health = await orchestrate_client.health_check()
+    health = await orchestrate_client.health_check()
     
     return HealthCheckResponse(
         status="healthy",
         version="1.0.0",
-        orchestrate_connected=health.get("status") == "healthy",
+        configured=orchestrate_client.configured,
+        orchestrate_connected=(
+            not orchestrate_client.mock_mode
+            and orchestrate_client.configured
+            and health.get("status") == "healthy"
+        ),
         mock_mode=orchestrate_client.mock_mode,
         timestamp=datetime.utcnow().isoformat()
     )
 
 
-@app.post("/workflow/trigger")
-async def trigger_workflow(request: WorkflowRequest, background_tasks: BackgroundTasks) -> WorkflowResponse:
+@app.post("/workflow/trigger", response_model=WorkflowResponse)
+async def trigger_workflow(request: WorkflowRequest, background_tasks: BackgroundTasks):
     """Trigger a workflow execution."""
+    if not orchestrate_client.mock_mode and not orchestrate_client.configured:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "error": "watsonx_not_configured",
+                "configured": False,
+                "message": (
+                    "IBM watsonx Orchestrate credentials are not configured. "
+                    "Set ORCHESTRATE_API_KEY, or explicitly enable synthetic mock mode "
+                    "with ORCHESTRATE_MOCK_MODE=true."
+                ),
+                "required_env": ["ORCHESTRATE_API_KEY"],
+            },
+        )
+    
     job_id = f"job_{uuid.uuid4().hex[:12]}"
     logger.info(f"Triggering workflow: {request.workflow_type} (job_id={job_id})")
     
     # Store job info
     active_jobs[job_id] = {
-        "workflow_type": request.workflow_type,
+        "workflow_type": request.workflow_type.value,
         "status": "pending",
         "created_at": datetime.utcnow().isoformat()
     }
@@ -145,7 +165,10 @@ async def execute_workflow_async(
         # Update job status
         active_jobs[job_id].update({
             "status": result.status.value,
-            "actions_completed": [a.dict() for a in result.actions_completed],
+            "actions_completed": [
+                a.model_dump() if hasattr(a, "model_dump") else a.dict()
+                for a in result.actions_completed
+            ],
             "next_steps": result.next_steps,
             "updated_at": datetime.utcnow().isoformat(),
             "metadata": result.metadata
@@ -166,13 +189,14 @@ async def execute_workflow_async(
 async def global_exception_handler(request, exc):
     """Global exception handler."""
     logger.error(f"Unhandled exception: {str(exc)}")
+    error_payload = ErrorResponse(
+        error="InternalServerError",
+        message=str(exc),
+        timestamp=datetime.utcnow().isoformat()
+    )
     return JSONResponse(
         status_code=500,
-        content=ErrorResponse(
-            error="InternalServerError",
-            message=str(exc),
-            timestamp=datetime.utcnow().isoformat()
-        ).dict()
+        content=error_payload.model_dump() if hasattr(error_payload, "model_dump") else error_payload.dict()
     )
 
 

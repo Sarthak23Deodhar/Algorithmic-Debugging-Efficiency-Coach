@@ -150,13 +150,32 @@ class PatternAnalyzer:
     
     def _detect_string_concatenation_in_loop(self, tree: ast.AST) -> None:
         """Detect string concatenation inside loops"""
+        string_vars = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Assign):
+                is_str_value = (
+                    (isinstance(node.value, ast.Constant) and isinstance(node.value.value, str))
+                    or isinstance(node.value, ast.JoinedStr)
+                    or (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == 'str')
+                )
+                if is_str_value:
+                    for target in node.targets:
+                        if isinstance(target, ast.Name):
+                            string_vars.add(target.id)
+
         loops = get_loop_nodes(tree)
         
         for loop in loops:
             for node in ast.walk(loop):
-                # Check for += with strings
-                if isinstance(node, ast.AugAssign):
-                    if isinstance(node.op, ast.Add):
+                # Check for += with strings (avoid flagging numeric accumulation like total += num)
+                if isinstance(node, ast.AugAssign) and isinstance(node.op, ast.Add):
+                    target_is_str = isinstance(node.target, ast.Name) and node.target.id in string_vars
+                    value_is_str = (
+                        (isinstance(node.value, ast.Constant) and isinstance(node.value.value, str))
+                        or isinstance(node.value, ast.JoinedStr)
+                        or (isinstance(node.value, ast.Call) and isinstance(node.value.func, ast.Name) and node.value.func.id == 'str')
+                    )
+                    if target_is_str or value_is_str:
                         line_no = getattr(node, 'lineno', 0)
                         
                         self.patterns.append(InefficientPattern(

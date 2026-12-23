@@ -194,6 +194,7 @@ class HealthCheckResponse(BaseModel):
     """Health check response"""
     status: str = Field(..., description="Service status")
     version: str = Field(..., description="Service version")
+    configured: bool = Field(default=False, description="Whether watsonx Orchestrate credentials are configured")
     orchestrate_connected: bool = Field(..., description="watsonx Orchestrate connection status")
     mock_mode: bool = Field(..., description="Whether running in mock mode")
     timestamp: str = Field(..., description="Current timestamp")
@@ -203,6 +204,7 @@ class HealthCheckResponse(BaseModel):
             "example": {
                 "status": "healthy",
                 "version": "1.0.0",
+                "configured": True,
                 "orchestrate_connected": True,
                 "mock_mode": False,
                 "timestamp": "2024-01-15T10:30:00Z"

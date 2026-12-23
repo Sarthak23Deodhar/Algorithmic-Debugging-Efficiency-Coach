@@ -19,39 +19,44 @@ class WatsonxClient:
     Supports both real API calls and mock mode for development
     """
     
-    def __init__(self, mock_mode: bool = True):
+    def __init__(self, mock_mode: bool = False):
         """
         Initialize watsonx.ai client
         
         Args:
-            mock_mode: If True, use mock responses instead of real API calls
+            mock_mode: If True, explicitly use synthetic mock responses instead of real API calls
         """
         self.mock_mode = mock_mode
-        self.api_key = os.getenv("WATSONX_API_KEY", "mock_api_key")
-        self.project_id = os.getenv("WATSONX_PROJECT_ID", "mock_project_id")
-        self.api_url = os.getenv("WATSONX_API_URL", "https://us-south.ml.cloud.ibm.com")
+        self.api_key = os.getenv("WATSONX_API_KEY", "").strip()
+        self.project_id = os.getenv("WATSONX_PROJECT_ID", "").strip()
+        self.api_url = os.getenv("WATSONX_API_URL", "https://us-south.ml.cloud.ibm.com").strip()
         
         # Model configurations
         self.primary_model = "ibm/granite-20b-code-instruct"
         self.fast_model = "ibm/granite-8b-code-base"
+        self._client = None
         
-        if not mock_mode:
+        if mock_mode:
+            logger.info("WatsonxClient initialized in explicit MOCK MODE")
+        elif self.configured:
             self._initialize_real_client()
         else:
-            logger.info("WatsonxClient initialized in MOCK MODE")
+            logger.warning(
+                "WatsonxClient started without credentials "
+                "(set WATSONX_API_KEY and WATSONX_PROJECT_ID, or enable MOCK_MODE=true)"
+            )
+    
+    @property
+    def configured(self) -> bool:
+        """Return True when required IBM watsonx.ai credentials are present."""
+        return bool(self.api_key and self.project_id)
     
     def _initialize_real_client(self):
-        """Initialize the real watsonx.ai SDK client"""
-        try:
-            # This would be the real initialization
-            # from ibm_watsonx_ai import APIClient, Credentials
-            # self.credentials = Credentials(url=self.api_url, api_key=self.api_key)
-            # self.client = APIClient(self.credentials)
-            logger.info("WatsonxClient initialized with real API")
-        except Exception as e:
-            logger.error(f"Failed to initialize watsonx.ai client: {e}")
-            logger.warning("Falling back to mock mode")
-            self.mock_mode = True
+        """Initialize the real watsonx.ai SDK client when implemented."""
+        logger.warning(
+            "IBM watsonx.ai credentials are set, but live SDK generation is not yet wired up; "
+            "no silent fallback to mock responses will occur."
+        )
     
     async def generate(
         self,
@@ -238,8 +243,15 @@ class WatsonxClient:
         # 
         # return response
         
-        logger.warning("Real API not implemented, falling back to mock")
-        return await self._mock_generate(prompt, model_id, max_tokens, temperature)
+        if not self.configured:
+            raise RuntimeError(
+                "IBM watsonx.ai credentials are not configured "
+                "(missing WATSONX_API_KEY and/or WATSONX_PROJECT_ID)"
+            )
+        
+        raise NotImplementedError(
+            "Live IBM watsonx.ai SDK invocation is not yet implemented in this build."
+        )
     
     async def generate_stream(
         self,
@@ -277,17 +289,8 @@ class WatsonxClient:
         Check if client is connected to watsonx.ai
         
         Returns:
-            True if connected (or in mock mode), False otherwise
+            True only when a live watsonx.ai client is initialized; False otherwise.
         """
-        if self.mock_mode:
-            return True
-        
-        # In real mode, would check API connectivity
-        try:
-            # self.client.foundation_models.list()
-            return True
-        except Exception as e:
-            logger.error(f"Connection check failed: {e}")
-            return False
+        return self._client is not None
 
 # Made with Bob
